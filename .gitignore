@@ -1,0 +1,21 @@
+# Build artifacts and release packages
+dist/
+*.exe
+hosts-agent-linux-*
+hosts-configure-linux-*
+
+# Runtime data & secrets
+data/
+*.db
+*.db-wal
+*.db-shm
+master.key
+admin.auth
+
+# Logs, backups & OS files
+*.log
+*.bak
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
