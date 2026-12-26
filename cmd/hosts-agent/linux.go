@@ -23,6 +23,7 @@ func runAgent(cfgPath string, cfg Config) {
 		}
 	})
 	log.Printf("[hosts-agent] 启动，服务端: %s，间隔: %ds，配置文件: %s", cfg.ServerURL, cfg.IntervalSeconds, cfgPath)
+	checkForUpdateAsync()
 	rep.Start()
 
 	sigCh := make(chan os.Signal, 1)

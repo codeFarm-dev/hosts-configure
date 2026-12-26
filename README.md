@@ -1,6 +1,6 @@
 # Hosts Configure
 
-基于 **Go** 的统一 `hosts` 管理工具（当前版本：`v1.0.0`），支持 **OpenSSH/SFTP 无代理模式** 与 **`hosts-agent` 客户端模式** 双模式管理 **Windows / Linux / 飞牛 OS (fnOS)** 的 `hosts` 文件。
+基于 **Go** 的统一 `hosts` 管理工具（当前版本：`v1.0.1`），支持 **OpenSSH/SFTP 无代理模式** 与 **`hosts-agent` 客户端模式** 双模式管理 **Windows / Linux / 飞牛 OS (fnOS)** 的 `hosts` 文件。
 
 - 纯 Go 实现（零 CGO），内嵌 Web 管理界面，单二进制即可部署
 - 服务端与客户端均支持 `amd64` / `arm64` 多平台运行

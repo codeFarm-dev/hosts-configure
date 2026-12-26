@@ -313,6 +313,7 @@ func runAgent(cfgPath string, cfg Config) {
 		0, 0, globalHInst, 0,
 	)
 	globalMainHwnd = hwnd
+	checkForUpdateAsync()
 
 	if cfg.ServerURL == "" || cfg.Token == "" {
 		// First launch: require user to configure server URL and one-time token before continuing.

@@ -1,0 +1,14 @@
+{
+  "version": "1.0.1",
+  "notes": "新增公网 IP 绑定与客户端自动更新检测功能",
+  "proxies": [
+    "https://ghfast.top/",
+    "https://ghproxy.net/",
+    "https://gh-proxy.com/"
+  ],
+  "assets": {
+    "windows_amd64": "https://github.com/codeFarm-dev/hosts-configure/releases/download/v1.0.1/hosts-agent.exe",
+    "linux_amd64": "https://github.com/codeFarm-dev/hosts-configure/releases/download/v1.0.1/hosts-agent-linux-amd64",
+    "linux_arm64": "https://github.com/codeFarm-dev/hosts-configure/releases/download/v1.0.1/hosts-agent-linux-arm64"
+  }
+}
