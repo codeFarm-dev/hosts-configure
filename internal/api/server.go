@@ -80,6 +80,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/entries/{id}", s.requireAuth(s.deleteEntry))
 	s.mux.HandleFunc("GET /api/entries/preview", s.requireAuth(s.previewEntries))
 
+	// Client download (public endpoints — detect OS/arch and redirect to GitHub Release)
+	s.mux.HandleFunc("GET /api/client/latest", s.getLatestClient)
+	s.mux.HandleFunc("GET /api/client/download", s.downloadClient)
+
 	// Clients (agent endpoints use one-time client Token; management endpoints use admin auth)
 	s.mux.HandleFunc("POST /api/clients/report", s.reportClient)
 	s.mux.HandleFunc("POST /api/clients/heartbeat", s.clientHeartbeat)

@@ -14,7 +14,7 @@ import (
 const (
 	defaultServerURL = ""
 	defaultInterval  = 30
-	agentVersion     = "1.0.1"
+	agentVersion     = "1.0.2"
 )
 
 // Config holds persistent client configuration.

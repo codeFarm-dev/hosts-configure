@@ -902,6 +902,71 @@
   $('#btn-add-entry').addEventListener('click', () => showEntryModal());
   $('#btn-refresh-logs').addEventListener('click', loadLogs);
   $('#btn-refresh-clients').addEventListener('click', loadClients);
+
+  async function detectBrowserPlatform() {
+    let os = 'windows';
+    let arch = 'amd64';
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        const info = await navigator.userAgentData.getHighEntropyValues(['platform', 'architecture']);
+        const p = (info.platform || '').toLowerCase();
+        const a = (info.architecture || '').toLowerCase();
+        if (p.includes('linux')) os = 'linux';
+        else if (p.includes('win')) os = 'windows';
+        if (a.includes('arm')) arch = 'arm64';
+        else if (a.includes('x86') || a.includes('64')) arch = 'amd64';
+        return { os, arch };
+      }
+    } catch {
+      // Fall back to UA sniffing below.
+    }
+    const ua = (navigator.userAgent || '').toLowerCase();
+    const plat = (navigator.platform || '').toLowerCase();
+    if (ua.includes('linux') || plat.includes('linux')) os = 'linux';
+    else if (ua.includes('win') || plat.includes('win')) os = 'windows';
+    if (ua.includes('aarch64') || ua.includes('arm64')) arch = 'arm64';
+    return { os, arch };
+  }
+
+  async function triggerClientDownload() {
+    const { os, arch } = await detectBrowserPlatform();
+    const label = `${os === 'windows' ? 'Windows' : 'Linux'} ${arch}`;
+    showToast(`已检测到当前系统：${label}，正在开始下载...`, 'success');
+    const url = `/api/client/download?os=${encodeURIComponent(os)}&arch=${encodeURIComponent(arch)}`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  const btnDownloadClient = $('#btn-download-client');
+  if (btnDownloadClient) btnDownloadClient.addEventListener('click', triggerClientDownload);
+  const btnDownloadClientInline = $('#btn-download-client-inline');
+  if (btnDownloadClientInline) btnDownloadClientInline.addEventListener('click', triggerClientDownload);
+
+  function initClientGuide() {
+    const origin = window.location.origin;
+    const cmdEl = $('#agent-linux-cmd');
+    if (cmdEl && origin && origin.startsWith('http')) {
+      cmdEl.textContent = `./hosts-agent -install -server ${origin} -token <你的Token>`;
+    }
+    const fgEl = $('#agent-linux-fg-cmd');
+    if (fgEl && origin && origin.startsWith('http')) {
+      fgEl.textContent = `./hosts-agent -server ${origin} -token <你的Token>`;
+    }
+    detectBrowserPlatform().then(({ os, arch }) => {
+      const label = `${os === 'windows' ? 'Windows' : 'Linux'} ${arch}`;
+      if (btnDownloadClient) btnDownloadClient.textContent = `下载客户端 (${label})`;
+      if (btnDownloadClientInline) btnDownloadClientInline.textContent = `下载当前系统客户端 (${label})`;
+      const hint = $('#client-download-hint');
+      if (hint) {
+        hint.innerHTML = `已检测到当前系统：<strong>${esc(label)}</strong>。点击「下载客户端」将直接从 GitHub Release 下载（自动优选加速节点），或从右侧选择其他平台。`;
+      }
+    });
+  }
+  initClientGuide();
   const btnRefreshPubIP = $('#btn-refresh-public-ip');
   if (btnRefreshPubIP) {
     btnRefreshPubIP.addEventListener('click', () => Promise.all([loadClients(), loadEntries()]));

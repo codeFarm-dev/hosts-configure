@@ -77,6 +77,7 @@
         <div class="panel-header">
           <h2>已接入客户端（自动上报 IP）</h2>
           <div class="actions">
+            <button class="btn btn-primary" id="btn-download-client" title="自动检测当前系统并下载对应客户端">下载客户端</button>
             <button class="btn" id="btn-refresh-clients">刷新</button>
           </div>
         </div>
@@ -89,15 +90,22 @@
       <div class="panel" style="margin-top:16px">
         <div class="panel-header">
           <h2>客户端接入方式</h2>
+          <div class="actions">
+            <button class="btn btn-sm btn-primary" id="btn-download-client-inline">下载当前系统客户端</button>
+            <a class="btn btn-sm" href="/api/client/download?os=windows&arch=amd64">Windows x64</a>
+            <a class="btn btn-sm" href="/api/client/download?os=linux&arch=amd64">Linux x64</a>
+            <a class="btn btn-sm" href="/api/client/download?os=linux&arch=arm64">Linux arm64</a>
+          </div>
         </div>
         <div class="guide-body">
+          <p class="guide-note" id="client-download-hint" style="margin:0 0 12px">点击「下载客户端」将自动检测您当前的系统与架构并直接从 GitHub Release 下载（自动优选加速节点）。</p>
           <div class="guide-step">
             <div class="guide-step-head">
               <h4>Linux（systemd 后台服务）</h4>
               <button class="btn btn-sm copy-btn" data-copy-target="agent-linux-cmd">复制</button>
             </div>
-            <pre class="pre-box" id="agent-linux-cmd">./hosts-agent -install -server http://192.168.200.5:58081 -token &lt;你的Token&gt;</pre>
-            <p class="guide-note">也可以直接前台运行：<code>./hosts-agent -server http://192.168.200.5:58081 -token &lt;你的Token&gt;</code></p>
+            <pre class="pre-box" id="agent-linux-cmd">./hosts-agent -install -server http://&lt;服务器IP&gt;:58081 -token &lt;你的Token&gt;</pre>
+            <p class="guide-note">也可以直接前台运行：<code id="agent-linux-fg-cmd">./hosts-agent -server http://&lt;服务器IP&gt;:58081 -token &lt;你的Token&gt;</code></p>
           </div>
           <div class="guide-step">
             <div class="guide-step-head">
