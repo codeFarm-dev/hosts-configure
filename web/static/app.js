@@ -108,6 +108,7 @@
       history.replaceState(null, '', `#${tab}`);
     }
     if (tab === 'clients') loadClients();
+    if (tab === 'public-ip') { Promise.all([loadClients(), loadEntries()]).then(() => renderPublicIP()); }
     if (tab === 'lan-scan') enterLANScanTab();
     if (tab === 'logs') loadLogs();
     if (tab === 'settings') loadSettings();
@@ -162,6 +163,7 @@
   async function loadClients() {
     state.clients = await api('/api/clients');
     renderClients();
+    renderPublicIP();
   }
 
   async function loadCredentials() {
@@ -177,6 +179,7 @@
   async function loadEntries() {
     state.entries = await api('/api/entries');
     renderEntries();
+    renderPublicIP();
     $('#stat-entries').textContent = state.entries.filter((e) => e.enabled).length;
   }
 
@@ -338,6 +341,81 @@
     }).join('');
   }
 
+  // --- Render Public IP Binding ---
+  function renderPublicIP() {
+    const clientsTbody = $('#public-ip-clients-tbody');
+    const entriesTbody = $('#public-ip-entries-tbody');
+    if (!clientsTbody || !entriesTbody) return;
+
+    const pubEntries = state.entries.filter((e) => e.interface_name === '__public__');
+    const byClient = new Map();
+    for (const e of pubEntries) {
+      if (!byClient.has(e.client_id)) byClient.set(e.client_id, []);
+      byClient.get(e.client_id).push(e);
+    }
+
+    if (!state.clients.length) {
+      clientsTbody.innerHTML = '<tr><td colspan="6" class="empty">暂无已接入客户端</td></tr>';
+    } else {
+      clientsTbody.innerHTML = state.clients.map((c) => {
+        const onlineBadge = c.online
+          ? '<span class="badge badge-success">在线</span>'
+          : '<span class="badge badge-danger">离线</span>';
+        const osBadge = c.os_type === 'windows'
+          ? '<span class="badge badge-subtle">Windows</span>'
+          : '<span class="badge badge-subtle">Linux</span>';
+        const pubIP = c.public_ip
+          ? `<span class="mono"><strong>${esc(c.public_ip)}</strong></span>`
+          : '<span class="subtext">未上报</span>';
+        const pubTime = c.public_ip_updated_at ? fmtTime(c.public_ip_updated_at) : '-';
+        const bound = byClient.get(c.client_id) || [];
+        const boundHtml = bound.length
+          ? bound.map((e) => `<span class="badge badge-info" style="margin-right:4px;margin-bottom:2px">${esc(e.hostnames)}</span>`).join('')
+          : '<span class="subtext">未绑定</span>';
+        const disabledAttr = c.public_ip ? '' : 'disabled title="该客户端尚未上报公网 IP"';
+        return `
+          <tr>
+            <td>${onlineBadge}</td>
+            <td>
+              <div><strong>${esc(c.hostname)}</strong> ${osBadge}</div>
+              <div class="subtext mono">ID: ${esc(c.client_id.slice(0, 12))}</div>
+            </td>
+            <td>${pubIP}</td>
+            <td class="subtext">${esc(pubTime)}</td>
+            <td>${boundHtml}</td>
+            <td>
+              <button class="btn btn-sm btn-primary" ${disabledAttr}
+                onclick="window._app.bindPublicIP(${c.id})">+ 绑定域名</button>
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    if (!pubEntries.length) {
+      entriesTbody.innerHTML = '<tr><td colspan="6" class="empty">暂无已绑定的公网 IP 条目</td></tr>';
+    } else {
+      const clientMap = new Map(state.clients.map((c) => [c.client_id, c]));
+      entriesTbody.innerHTML = pubEntries.map((e) => {
+        const c = clientMap.get(e.client_id);
+        const cLabel = c ? `${esc(c.hostname)} (${esc(c.os_type)})` : esc(e.client_id.slice(0, 12));
+        return `
+          <tr>
+            <td>${e.enabled ? '<span class="badge badge-success">启用</span>' : '<span class="badge badge-subtle">停用</span>'}</td>
+            <td>${cLabel}</td>
+            <td class="mono">${esc(e.ip)}</td>
+            <td class="mono">${esc(e.hostnames)}</td>
+            <td class="text-muted">${esc(e.comment || '-')}</td>
+            <td>
+              <div class="actions">
+                <button class="btn btn-sm" onclick="window._app.editEntry(${e.id})">编辑</button>
+                <button class="btn btn-sm btn-danger" onclick="window._app.deleteEntry(${e.id})">删除</button>
+              </div>
+            </td>
+          </tr>`;
+      }).join('');
+    }
+  }
+
   // --- Render Entries ---
   function renderEntries() {
     const tbody = $('#entries-tbody');
@@ -346,9 +424,11 @@
       return;
     }
     tbody.innerHTML = state.entries.map((e) => {
-      const sourceBadge = e.client_id && e.interface_name
-        ? `<span class="badge badge-info">自动跟随 · ${esc(e.interface_name)}</span>`
-        : `<span class="badge badge-purple">手动添加</span>`;
+      const sourceBadge = e.client_id && e.interface_name === '__public__'
+        ? `<span class="badge badge-info">自动跟随 · 公网IP</span>`
+        : e.client_id && e.interface_name
+          ? `<span class="badge badge-info">自动跟随 · ${esc(e.interface_name)}</span>`
+          : `<span class="badge badge-purple">手动添加</span>`;
       return `
       <tr>
         <td>${e.enabled ? '<span class="badge badge-success">启用</span>' : '<span class="badge badge-subtle">停用</span>'}</td>
@@ -822,6 +902,10 @@
   $('#btn-add-entry').addEventListener('click', () => showEntryModal());
   $('#btn-refresh-logs').addEventListener('click', loadLogs);
   $('#btn-refresh-clients').addEventListener('click', loadClients);
+  const btnRefreshPubIP = $('#btn-refresh-public-ip');
+  if (btnRefreshPubIP) {
+    btnRefreshPubIP.addEventListener('click', () => Promise.all([loadClients(), loadEntries()]));
+  }
   $('#btn-start-scan').addEventListener('click', () => startLANScan(true));
 
   // --- LAN Scan (Async Streaming Polling) ---
@@ -1205,6 +1289,60 @@
           showToast('已添加到 Hosts 同步列表', 'success');
           closeModal();
           loadEntries();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    },
+    bindPublicIP(clientId) {
+      const c = state.clients.find((x) => x.id === clientId);
+      if (!c) return;
+      if (!c.public_ip) {
+        showToast('该客户端尚未上报公网 IP', 'error');
+        return;
+      }
+      openModal(`绑定公网 IP 到 Hosts（${c.hostname}）`, `
+        <form id="public-ip-bind-form">
+          <p class="hint" style="margin:-16px -18px 12px;padding:10px 18px">提交后将绑定客户端 <strong>${esc(c.hostname)}</strong> 的公网 IP <code>${esc(c.public_ip)}</code>。后续该客户端公网 IP 变更时，Hosts 列表中的 IP 会自动更新。</p>
+          <div class="form-grid" style="padding:0">
+            <label>
+              <span>公网 IP *</span>
+              <input type="text" id="pbf-ip" required value="${esc(c.public_ip)}">
+            </label>
+            <label>
+              <span>绑定来源</span>
+              <input type="text" value="公网IP（自动跟随）" disabled>
+            </label>
+            <label class="span-2">
+              <span>域名（多个用空格分隔）*</span>
+              <input type="text" id="pbf-hostnames" required placeholder="例如：home.example.com" value="">
+            </label>
+            <label class="span-2">
+              <span>备注</span>
+              <input type="text" id="pbf-comment" value="public-ip:${esc(c.hostname)}">
+            </label>
+          </div>
+          <div class="form-actions" style="padding:16px 0 0">
+            <button type="button" class="btn" id="pbf-cancel">取消</button>
+            <button type="submit" class="btn btn-primary">添加到 Hosts</button>
+          </div>
+        </form>
+      `);
+      $('#pbf-cancel').addEventListener('click', closeModal);
+      $('#public-ip-bind-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await api(`/api/clients/${clientId}/bind-public-ip`, {
+            method: 'POST',
+            body: JSON.stringify({
+              ip: $('#pbf-ip').value.trim(),
+              hostnames: $('#pbf-hostnames').value.trim(),
+              comment: $('#pbf-comment').value.trim(),
+            }),
+          });
+          showToast('已绑定公网 IP 到 Hosts 同步列表', 'success');
+          closeModal();
+          await loadEntries();
         } catch (err) {
           showToast(err.message, 'error');
         }

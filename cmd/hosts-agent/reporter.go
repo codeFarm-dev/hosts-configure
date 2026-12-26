@@ -27,6 +27,7 @@ type Reporter struct {
 	lastOK         bool
 	lastSyncHash   string
 	lastReportHash string
+	lastPublicIP   string
 	activeScanID   string
 	triggerCh      chan struct{}
 	ipChangeCh     chan struct{}
@@ -110,6 +111,10 @@ func (r *Reporter) loop() {
 	heartbeatTicker := time.NewTicker(interval)
 	defer heartbeatTicker.Stop()
 
+	// Periodically refresh public IP since WAN IP changes do not trigger local NIC events.
+	publicIPTicker := time.NewTicker(15 * time.Minute)
+	defer publicIPTicker.Stop()
+
 	var debounce *time.Timer
 	var debounceC <-chan time.Time
 
@@ -135,10 +140,29 @@ func (r *Reporter) loop() {
 			debounce = nil
 			debounceC = nil
 			r.reportIfChanged(false)
+		case <-publicIPTicker.C:
+			r.checkPublicIPChange()
 		case <-heartbeatTicker.C:
 			// Lightweight heartbeat only (does NOT scan or re-upload IPs).
 			r.sendHeartbeat()
 		}
+	}
+}
+
+func (r *Reporter) checkPublicIPChange() {
+	cfg := r.GetConfig()
+	if normalizeServerURL(cfg.ServerURL) == "" || cfg.Token == "" {
+		return
+	}
+	pubIP := fetchPublicIP()
+	if pubIP == "" {
+		return
+	}
+	r.mu.RLock()
+	prev := r.lastPublicIP
+	r.mu.RUnlock()
+	if pubIP != prev {
+		r.reportIfChanged(true)
 	}
 }
 
@@ -155,6 +179,7 @@ func (r *Reporter) reportIfChanged(force bool) {
 
 	rep := collectReport(cfg.ClientID)
 	rep.Token = cfg.Token
+	rep.PublicIP = fetchPublicIP()
 
 	snapHash := snapshotHash(rep)
 	r.mu.RLock()
@@ -194,9 +219,15 @@ func (r *Reporter) reportIfChanged(force bool) {
 
 	r.mu.Lock()
 	r.lastReportHash = snapHash
+	if rep.PublicIP != "" {
+		r.lastPublicIP = rep.PublicIP
+	}
 	r.mu.Unlock()
 
 	statusMsg := fmt.Sprintf("已上报 %d 张网卡 (%s)", len(rep.Interfaces), time.Now().Format("15:04:05"))
+	if rep.PublicIP != "" {
+		statusMsg = fmt.Sprintf("已上报 %d 张网卡 / 公网 %s (%s)", len(rep.Interfaces), rep.PublicIP, time.Now().Format("15:04:05"))
+	}
 	var reply struct {
 		OK        bool                  `json:"ok"`
 		HostsSync *model.AgentHostsSync `json:"hosts_sync"`
@@ -408,9 +439,11 @@ func snapshotHash(rep model.ClientReport) string {
 	data, _ := json.Marshal(struct {
 		Hostname   string                   `json:"hostname"`
 		Interfaces []model.NetworkInterface `json:"interfaces"`
+		PublicIP   string                   `json:"public_ip,omitempty"`
 	}{
 		Hostname:   rep.Hostname,
 		Interfaces: rep.Interfaces,
+		PublicIP:   rep.PublicIP,
 	})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])

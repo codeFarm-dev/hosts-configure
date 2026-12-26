@@ -16,6 +16,7 @@
     <nav class="tabs" id="nav-tabs">
       <button class="tab active" data-tab="hosts">主机管理</button>
       <button class="tab" data-tab="clients">客户端管理</button>
+      <button class="tab" data-tab="public-ip">公网 IP 绑定</button>
       <button class="tab" data-tab="lan-scan">局域网扫描</button>
       <button class="tab" data-tab="entries">Hosts 条目</button>
       <button class="tab" data-tab="credentials">凭据管理</button>
@@ -104,6 +105,59 @@
             </div>
             <p class="guide-note" style="margin:0">直接双击运行 <code>hosts-agent.exe</code> 即可隐藏到右下角系统托盘。右键托盘图标可<strong>设置服务端地址</strong>、<strong>立即上报</strong>、<strong>开关开机自启</strong>、<strong>打开管理页面</strong>或退出。</p>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Public IP Binding Tab -->
+    <section id="tab-public-ip" class="tab-panel">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>客户端公网 IP 绑定</h2>
+          <div class="actions">
+            <button class="btn" id="btn-refresh-public-ip">刷新</button>
+          </div>
+        </div>
+        <p class="hint">客户端会自动获取自身公网 IP 并上报给服务端。在此页面可为客户端公网 IP 手动填写域名并添加到 Hosts 列表；<strong>后续客户端公网 IP 发生变化时，绑定的 Hosts 条目会自动更新</strong>。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>状态</th>
+                <th>客户端 / 系统</th>
+                <th>公网 IP</th>
+                <th>公网 IP 更新时间</th>
+                <th>已绑定域名</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="public-ip-clients-tbody">
+              <tr><td colspan="6" class="empty">加载中...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:16px">
+        <div class="panel-header">
+          <h2>已绑定的公网 IP 条目</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>状态</th>
+                <th>客户端</th>
+                <th>公网 IP</th>
+                <th>绑定域名</th>
+                <th>备注</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="public-ip-entries-tbody">
+              <tr><td colspan="6" class="empty">加载中...</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>

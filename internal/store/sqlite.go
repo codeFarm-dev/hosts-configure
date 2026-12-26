@@ -114,6 +114,8 @@ func (s *Store) migrate() error {
 			hostname TEXT NOT NULL,
 			os_type TEXT NOT NULL DEFAULT '',
 			interfaces_json TEXT NOT NULL DEFAULT '[]',
+			public_ip TEXT NOT NULL DEFAULT '',
+			public_ip_updated_at DATETIME,
 			remote_addr TEXT NOT NULL DEFAULT '',
 			agent_version TEXT NOT NULL DEFAULT '',
 			last_seen_at DATETIME NOT NULL,
@@ -159,6 +161,9 @@ func (s *Store) migrate() error {
 	// Backfill new columns on existing host_entries tables (ignore if already present).
 	_, _ = s.db.Exec(`ALTER TABLE host_entries ADD COLUMN client_id TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE host_entries ADD COLUMN interface_name TEXT NOT NULL DEFAULT ''`)
+	// Backfill public IP columns on existing clients tables (ignore if already present).
+	_, _ = s.db.Exec(`ALTER TABLE clients ADD COLUMN public_ip TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE clients ADD COLUMN public_ip_updated_at DATETIME`)
 	// Backfill new columns on existing hosts tables & relax credential_id NOT NULL if legacy schema.
 	if err := s.migrateHostsTableForAgent(); err != nil {
 		return err
@@ -723,18 +728,31 @@ func (s *Store) UpsertClientReport(rep model.ClientReport, remoteAddr string) (*
 		return nil, nil, err
 	}
 	now := time.Now().UTC()
+	publicIP := strings.TrimSpace(rep.PublicIP)
+	var publicIPUpdatedAt sql.NullTime
+	if publicIP != "" {
+		publicIPUpdatedAt = sql.NullTime{Time: now, Valid: true}
+	}
 	_, err = s.db.Exec(`
-		INSERT INTO clients (client_id, hostname, os_type, interfaces_json, remote_addr, agent_version, last_seen_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO clients (client_id, hostname, os_type, interfaces_json, public_ip, public_ip_updated_at, remote_addr, agent_version, last_seen_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(client_id) DO UPDATE SET
 			hostname = excluded.hostname,
 			os_type = excluded.os_type,
 			interfaces_json = excluded.interfaces_json,
+			public_ip_updated_at = CASE
+				WHEN excluded.public_ip != '' AND excluded.public_ip != clients.public_ip THEN excluded.public_ip_updated_at
+				ELSE clients.public_ip_updated_at
+			END,
+			public_ip = CASE
+				WHEN excluded.public_ip != '' THEN excluded.public_ip
+				ELSE clients.public_ip
+			END,
 			remote_addr = excluded.remote_addr,
 			agent_version = excluded.agent_version,
 			last_seen_at = excluded.last_seen_at,
 			updated_at = excluded.updated_at`,
-		rep.ClientID, rep.Hostname, rep.OSType, string(ifacesJSON), remoteAddr, rep.AgentVersion, now, now, now)
+		rep.ClientID, rep.Hostname, rep.OSType, string(ifacesJSON), publicIP, publicIPUpdatedAt, remoteAddr, rep.AgentVersion, now, now, now)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -767,6 +785,27 @@ func (s *Store) UpsertClientReport(rep model.ClientReport, remoteAddr string) (*
 		rows.Close()
 
 		for _, b := range bound {
+			if b.iface == model.PublicIPInterfaceName {
+				if publicIP == "" || publicIP == b.ip {
+					continue
+				}
+				if _, updErr := s.db.Exec(`UPDATE host_entries SET ip = ?, updated_at = ? WHERE id = ?`, publicIP, now, b.id); updErr == nil {
+					msg := fmt.Sprintf("客户端 %s 公网 IP 变更: %s → %s (%s)", rep.Hostname, b.ip, publicIP, b.hostnames)
+					updatedMsgs = append(updatedMsgs, msg)
+					_ = s.AddLog(model.SyncLog{
+						HostID:      0,
+						HostName:    rep.Hostname,
+						HostAddress: publicIP,
+						Action:      "ip-update",
+						Trigger:     "client",
+						Mode:        "公网IP",
+						Status:      model.SyncSuccess,
+						Message:     msg,
+						CreatedAt:   now,
+					})
+				}
+				continue
+			}
 			ips, ok := ifaceMap[b.iface]
 			if !ok || len(ips) == 0 {
 				continue
@@ -935,7 +974,7 @@ func commonPrefixBits(a, b netip.Addr) int {
 
 func (s *Store) ListClients() ([]model.Client, error) {
 	rows, err := s.db.Query(`
-		SELECT id, client_id, hostname, os_type, interfaces_json, remote_addr, agent_version, last_seen_at, created_at, updated_at
+		SELECT id, client_id, hostname, os_type, interfaces_json, COALESCE(public_ip, ''), public_ip_updated_at, remote_addr, agent_version, last_seen_at, created_at, updated_at
 		FROM clients ORDER BY last_seen_at DESC, id DESC`)
 	if err != nil {
 		return nil, err
@@ -958,14 +997,14 @@ func (s *Store) ListClients() ([]model.Client, error) {
 
 func (s *Store) GetClient(id int64) (*model.Client, error) {
 	row := s.db.QueryRow(`
-		SELECT id, client_id, hostname, os_type, interfaces_json, remote_addr, agent_version, last_seen_at, created_at, updated_at
+		SELECT id, client_id, hostname, os_type, interfaces_json, COALESCE(public_ip, ''), public_ip_updated_at, remote_addr, agent_version, last_seen_at, created_at, updated_at
 		FROM clients WHERE id = ?`, id)
 	return scanClient(row)
 }
 
 func (s *Store) GetClientByClientID(clientID string) (*model.Client, error) {
 	row := s.db.QueryRow(`
-		SELECT id, client_id, hostname, os_type, interfaces_json, remote_addr, agent_version, last_seen_at, created_at, updated_at
+		SELECT id, client_id, hostname, os_type, interfaces_json, COALESCE(public_ip, ''), public_ip_updated_at, remote_addr, agent_version, last_seen_at, created_at, updated_at
 		FROM clients WHERE client_id = ?`, clientID)
 	return scanClient(row)
 }
@@ -973,9 +1012,14 @@ func (s *Store) GetClientByClientID(clientID string) (*model.Client, error) {
 func scanClient(sc scanner) (*model.Client, error) {
 	var c model.Client
 	var ifacesJSON string
-	err := sc.Scan(&c.ID, &c.ClientID, &c.Hostname, &c.OSType, &ifacesJSON, &c.RemoteAddr, &c.AgentVersion, &c.LastSeenAt, &c.CreatedAt, &c.UpdatedAt)
+	var pubUpdatedAt sql.NullTime
+	err := sc.Scan(&c.ID, &c.ClientID, &c.Hostname, &c.OSType, &ifacesJSON, &c.PublicIP, &pubUpdatedAt, &c.RemoteAddr, &c.AgentVersion, &c.LastSeenAt, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return nil, err
+	}
+	if pubUpdatedAt.Valid {
+		t := pubUpdatedAt.Time
+		c.PublicIPUpdatedAt = &t
 	}
 	_ = json.Unmarshal([]byte(ifacesJSON), &c.Interfaces)
 	if c.Interfaces == nil {

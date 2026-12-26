@@ -36,6 +36,9 @@ const (
 	SyncFailed  = "failed"
 )
 
+// PublicIPInterfaceName is the reserved interface_name used in host_entries to bind a client's reported public IP.
+const PublicIPInterfaceName = "__public__"
+
 // Credential stores SSH login credentials (secrets encrypted in DB).
 type Credential struct {
 	ID            int64     `json:"id"`
@@ -145,17 +148,19 @@ type NetworkInterface struct {
 
 // Client represents a reporting hosts-agent instance (Linux or Windows).
 type Client struct {
-	ID           int64              `json:"id"`
-	ClientID     string             `json:"client_id"`
-	Hostname     string             `json:"hostname"`
-	OSType       string             `json:"os_type"`
-	Interfaces   []NetworkInterface `json:"interfaces"`
-	RemoteAddr   string             `json:"remote_addr"`
-	AgentVersion string             `json:"agent_version"`
-	Online       bool               `json:"online"`
-	LastSeenAt   time.Time          `json:"last_seen_at"`
-	CreatedAt    time.Time          `json:"created_at"`
-	UpdatedAt    time.Time          `json:"updated_at"`
+	ID                int64              `json:"id"`
+	ClientID          string             `json:"client_id"`
+	Hostname          string             `json:"hostname"`
+	OSType            string             `json:"os_type"`
+	Interfaces        []NetworkInterface `json:"interfaces"`
+	PublicIP          string             `json:"public_ip"`
+	PublicIPUpdatedAt *time.Time         `json:"public_ip_updated_at,omitempty"`
+	RemoteAddr        string             `json:"remote_addr"`
+	AgentVersion      string             `json:"agent_version"`
+	Online            bool               `json:"online"`
+	LastSeenAt        time.Time          `json:"last_seen_at"`
+	CreatedAt         time.Time          `json:"created_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
 }
 
 // ClientReport is the JSON payload sent by hosts-agent periodically.
@@ -165,6 +170,7 @@ type ClientReport struct {
 	Hostname     string             `json:"hostname"`
 	OSType       string             `json:"os_type"`
 	Interfaces   []NetworkInterface `json:"interfaces"`
+	PublicIP     string             `json:"public_ip,omitempty"`
 	AgentVersion string             `json:"agent_version"`
 }
 
@@ -209,6 +215,13 @@ type ClientAddEntryInput struct {
 	IP            string `json:"ip"`
 	Hostnames     string `json:"hostnames"`
 	Comment       string `json:"comment"`
+}
+
+// ClientBindPublicIPInput binds a client's reported public IP to one or more hostnames in host_entries.
+type ClientBindPublicIPInput struct {
+	IP        string `json:"ip"`
+	Hostnames string `json:"hostnames"`
+	Comment   string `json:"comment"`
 }
 
 // LANDevice represents a single discovered host inside a LAN subnet.

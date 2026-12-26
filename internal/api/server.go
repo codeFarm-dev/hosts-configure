@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -89,6 +90,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/clients", s.requireAuth(s.listClients))
 	s.mux.HandleFunc("DELETE /api/clients/{id}", s.requireAuth(s.deleteClient))
 	s.mux.HandleFunc("POST /api/clients/{id}/add-entry", s.requireAuth(s.addEntryFromClient))
+	s.mux.HandleFunc("POST /api/clients/{id}/bind-public-ip", s.requireAuth(s.bindPublicIPFromClient))
 
 	// LAN Scan (protected)
 	s.mux.HandleFunc("POST /api/scan/start", s.requireAuth(s.startLANScan))
@@ -541,6 +543,15 @@ func (s *Server) reportClient(w http.ResponseWriter, r *http.Request) {
 	rep.Token = strings.TrimSpace(rep.Token)
 	rep.Hostname = strings.TrimSpace(rep.Hostname)
 	rep.OSType = strings.ToLower(strings.TrimSpace(rep.OSType))
+	rep.PublicIP = strings.TrimSpace(rep.PublicIP)
+	if rep.PublicIP != "" {
+		addr, err := netip.ParseAddr(rep.PublicIP)
+		if err != nil {
+			rep.PublicIP = ""
+		} else {
+			rep.PublicIP = addr.String()
+		}
+	}
 	if rep.ClientID == "" || rep.Hostname == "" {
 		writeErr(w, http.StatusBadRequest, "client_id 和 hostname 不能为空")
 		return
@@ -805,6 +816,61 @@ func (s *Server) addEntryFromClient(w http.ResponseWriter, r *http.Request) {
 		Enabled:       &enabled,
 		ClientID:      client.ClientID,
 		InterfaceName: in.InterfaceName,
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, entry)
+}
+
+func (s *Server) bindPublicIPFromClient(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	client, err := s.store.GetClient(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "客户端不存在")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var in model.ClientBindPublicIPInput
+	if err := decodeJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ip := strings.TrimSpace(in.IP)
+	if ip == "" {
+		ip = strings.TrimSpace(client.PublicIP)
+	}
+	hostnames := strings.Join(strings.Fields(in.Hostnames), " ")
+	if ip == "" {
+		writeErr(w, http.StatusBadRequest, "该客户端尚未上报公网 IP")
+		return
+	}
+	if err := hosts.ValidateEntry(ip, hostnames); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	comment := strings.TrimSpace(in.Comment)
+	if comment == "" {
+		comment = "public-ip:" + client.Hostname
+	}
+
+	enabled := true
+	entry, err := s.store.CreateEntry(model.HostEntryInput{
+		IP:            ip,
+		Hostnames:     hostnames,
+		Comment:       comment,
+		Enabled:       &enabled,
+		ClientID:      client.ClientID,
+		InterfaceName: model.PublicIPInterfaceName,
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

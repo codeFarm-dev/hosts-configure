@@ -229,3 +229,82 @@ func TestPickMatchingIPNoCrossFamilyAndPrefixMatch(t *testing.T) {
 		t.Fatalf("expected same-subnet IPv4 192.168.200.25, got %s", got)
 	}
 }
+
+func TestClientPublicIPAutoUpdatesBoundEntry(t *testing.T) {
+	dir := t.TempDir()
+	cipher, err := crypto.NewCipher(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	st, err := Open(filepath.Join(dir, "test.db"), cipher)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+
+	rep1 := model.ClientReport{
+		ClientID: "client-pub-1",
+		Hostname: "home-node",
+		OSType:   "linux",
+		PublicIP: "198.51.100.10",
+		Interfaces: []model.NetworkInterface{
+			{Name: "eth0", MAC: "aa:bb:cc:dd:ee:01", IPs: []string{"192.0.2.10"}, IsUp: true},
+		},
+	}
+	client, _, err := st.UpsertClientReport(rep1, "198.51.100.10:1234")
+	if err != nil {
+		t.Fatalf("UpsertClientReport 1: %v", err)
+	}
+	if client.PublicIP != "198.51.100.10" {
+		t.Fatalf("expected public_ip 198.51.100.10, got %s", client.PublicIP)
+	}
+	if client.PublicIPUpdatedAt == nil {
+		t.Fatal("expected public_ip_updated_at set")
+	}
+
+	// Empty public_ip on subsequent report should preserve existing value.
+	repEmpty := rep1
+	repEmpty.PublicIP = ""
+	clientEmpty, _, err := st.UpsertClientReport(repEmpty, "198.51.100.10:1234")
+	if err != nil {
+		t.Fatalf("UpsertClientReport empty: %v", err)
+	}
+	if clientEmpty.PublicIP != "198.51.100.10" {
+		t.Fatalf("expected preserved public_ip 198.51.100.10, got %s", clientEmpty.PublicIP)
+	}
+
+	// Bind public IP to a domain.
+	enabled := true
+	entry, err := st.CreateEntry(model.HostEntryInput{
+		IP:            client.PublicIP,
+		Hostnames:     "home.example.com",
+		Enabled:       &enabled,
+		ClientID:      client.ClientID,
+		InterfaceName: model.PublicIPInterfaceName,
+	})
+	if err != nil {
+		t.Fatalf("CreateEntry: %v", err)
+	}
+
+	// Report new public IP.
+	rep2 := rep1
+	rep2.PublicIP = "203.0.113.42"
+	client2, updated, err := st.UpsertClientReport(rep2, "203.0.113.42:5678")
+	if err != nil {
+		t.Fatalf("UpsertClientReport 2: %v", err)
+	}
+	if client2.PublicIP != "203.0.113.42" {
+		t.Fatalf("expected updated public_ip 203.0.113.42, got %s", client2.PublicIP)
+	}
+	if len(updated) != 1 {
+		t.Fatalf("expected 1 auto-update message, got %v", updated)
+	}
+
+	entries, err := st.ListEntries()
+	if err != nil {
+		t.Fatalf("ListEntries: %v", err)
+	}
+	if len(entries) != 1 || entries[0].ID != entry.ID || entries[0].IP != "203.0.113.42" {
+		t.Fatalf("expected bound entry auto-updated to 203.0.113.42, got %+v", entries)
+	}
+}
