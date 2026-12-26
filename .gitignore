@@ -19,3 +19,6 @@ admin.auth
 Thumbs.db
 .vscode/
 .idea/
+
+# Project memory (never commit)
+PROJET_MEMORY.md
